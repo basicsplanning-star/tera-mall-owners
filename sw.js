@@ -1,5 +1,5 @@
-const PACK='pack-b7123eab3c.bin',CORE='core-b7123eab3c.bin',SHELL=['./','api.js','ext.js','app.js','calc.js','schema.js','manifest.webmanifest','front.jpg','front-p.jpg','mall-192.png'];
-const V='tera-v13',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
+const PACK='pack-b7123eab3c.bin',CORE='core-b7123eab3c.bin',SHELL=['./','api.js','ext.js','app.js','calc.js','schema.js','manifest.webmanifest','front.jpg','front-p.jpg','tera-192.png'];
+const V='tera-v14',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(V);await Promise.all(SHELL.map(async f=>{const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw new Error(f);await c.put(new URL(f,self.registration.scope).href,r)}));await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('tera-')&&![V,ENC,'tera-key'].includes(k))await caches.delete(k);await self.clients.claim()})()));
 const bytes=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
@@ -16,4 +16,4 @@ self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil((async()=>{const a=await self.clients.matchAll({type:'window',includeUncontrolled:true}),c=a.find(x=>x.url.startsWith(self.registration.scope)),h='#'+(e.notification.data?.go||'');if(c){await c.focus();c.postMessage({go:e.notification.data?.go})}else await self.clients.openWindow(self.registration.scope+h)})())});
 self.addEventListener('push',e=>e.waitUntil((async()=>{let x={title:'اتحاد ملاك تيرا مول',text:'عندك إشعار جديد. افتح التطبيق للتفاصيل.',go:''};
  try{const r=await(await caches.open('tera-key')).match('/tera-news'),c=r&&await r.json();if(c){const a=new AbortController(),t=setTimeout(()=>a.abort(),12000),q=await(await fetch(c.api,{method:'POST',body:JSON.stringify({a:'news',t:c.t}),signal:a.signal})).json();clearTimeout(t);if(q.ok&&q.al[0])x=q.al[0]}}catch{}
- await self.registration.showNotification(x.title,{body:x.text,icon:'mall-192.png',tag:x.at||'tera',dir:'rtl',lang:'ar',data:{go:x.go}})})()));
+ await self.registration.showNotification(x.title,{body:x.text,icon:'tera-192.png',tag:x.at||'tera',dir:'rtl',lang:'ar',data:{go:x.go}})})()));

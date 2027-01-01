@@ -92,12 +92,20 @@ function compute(D,T){
 // تداخل عقود نفس الوحدة
 function clash(D,l,id){if(!okD(l.start)||l.status==='مسودة')return null;const e=x=>x.status==='مفسوخ'&&x.term?x.term:leaseEnd(x);return(D.leases||[]).find(x=>x.id!==id&&x.unit===l.unit&&x.status!=='مسودة'&&okD(x.start)&&x.start<=e(l)&&l.start<=e(x))}
 // الفحص قبل الحفظ: يمنع الخطأ من الأصل
+// صاحب الوحدة وموافقته على التأجير. وحدات المطورين مش محتاجة موافقة
+const lordOf=(D,unit)=>((D.sales||[]).find(s=>s.unit===unit&&s.status==='ساري')||{}).party||((D.units||[]).find(u=>u.id===unit)||{}).own||'';
+const needOk=(D,x)=>{const l=lordOf(D,x.unit);return!!l&&((D.parties||[]).find(p=>p.id===l)||{}).kind!=='مطور'};
+const TERMS=['unit','party','rent','start','months','free','inc','act','owner'];
+const okLease=(D,x,old)=>!needOk(D,x)||(x.okO==='موافقة مكتوبة'&&!!x.okRef)||(x.okO==='موافق من التطبيق'&&!!old&&old.okO===x.okO&&TERMS.every(k=>String(old[k]||'')===String(x[k]||'')));
 function check(D,col,x,id){
   const e=[],U=Object.fromEntries((D.units||[]).map(u=>[u.id,u])),u=U[x.unit],dup=(k,n)=>{if(x[k]&&(D[col]||[]).some(y=>y.id!==id&&String(y[k]).trim()===String(x[k]).trim()))e.push(n+' مكرر: '+x[k])};
   if(col==='units'){dup('code','كود الوحدة');if(num(x.area)<=0)e.push('المساحة لازم تكون أكبر من صفر')}
   if(col==='leases'){dup('no','رقم العقد');if(num(x.months)<=0)e.push('اكتب مدة العقد بالشهور');const c=clash(D,x,id);if(c)e.push('الوحدة عليها عقد إيجار متداخل في نفس المدة: '+c.no);
     if(u&&num(u.rentMin)&&num(x.rent)<num(u.rentMin)*num(u.area)&&!x.appr)e.push('الإيجار أقل من الحد الأدنى للوحدة ('+r2(num(u.rentMin)*num(u.area))+'). اكتب اعتماد الإدارة وسببه');
     if(x.status==='مفسوخ'&&!x.term)e.push('اكتب تاريخ الفسخ');
+    if(x.lord&&lordOf(D,x.unit)!==x.lord)e.push('الوحدة دي مش ملك صاحب الوحدة اللي اخترته');
+    if(x.okO==='موافقة مكتوبة'&&!x.okRef)e.push('اكتب بيانات مستند الموافقة المكتوبة');
+    if(x.status==='ساري'&&!okLease(D,x,(D.leases||[]).find(y=>y.id===id)))e.push('العقد محتاج موافقة صاحب الوحدة الأول');
     const s=(D.sales||[]).find(y=>y.unit===x.unit&&y.status==='ساري');if(s&&x.owner==='المول'&&x.status!=='مسودة'&&(D.parties||[]).find(p=>p.id===s.party)?.kind!=='مطور')e.push('الوحدة مباعة بعقد '+s.no+'. المؤجر لازم يكون مالك الوحدة، بتفويض إدارة أو مباشرة');
     if(x.status==='ساري'){const k=(D.leases||[]).find(y=>y.id!==id&&y.status==='ساري'&&y.excl==='نعم'&&y.act===x.act&&y.unit!==x.unit&&(!leaseEnd(y)||leaseEnd(y)>=x.start));if(k)e.push('نشاط «'+x.act+'» حصري لعقد '+k.no)}}
   if(col==='sales'){dup('no','رقم العقد');const net=num(x.price)-num(x.disc);if(x.status==='ساري'){const s=(D.sales||[]).find(y=>y.id!==id&&y.unit===x.unit&&y.status==='ساري');if(s)e.push('الوحدة مباعة بالفعل بعقد '+s.no)}
@@ -124,6 +132,8 @@ function check(D,col,x,id){
 const RULES=[
 ['حرج','عقود','وحدة عليها نشاط وبدون عقد مسجل',M=>(M.D.units||[]).filter(u=>u.use&&!M.US[u.id].L&&!M.US[u.id].S).map(u=>['units',u.id,u.code+' · '+u.use])],
 ['حرج','عقود','وحدة عليها عقدين إيجار في نفس المدة',M=>{const o=[],seen={};(M.D.leases||[]).forEach(l=>{const c=clash(M.D,l,l.id);if(c&&!seen[c.id]){seen[l.id]=1;o.push(['leases',l.id,l.no+' متداخل مع '+c.no])}});return o}],
+['مهم','عقود','عقد إيجار منتظر موافقة صاحب الوحدة',M=>(M.D.leases||[]).filter(l=>l.status==='مسودة'&&l.okO==='في انتظار الموافقة').map(l=>['leases',l.id,(M.U[l.unit]?.code||'')+' · '+(M.P[l.lord]?.name||''),num(l.rent)])],
+['مهم','عقود','صاحب الوحدة رد والعقد لسه مسودة',M=>(M.D.leases||[]).filter(l=>l.status==='مسودة'&&['موافق من التطبيق','رفض'].includes(l.okO)).map(l=>['leases',l.id,(M.U[l.unit]?.code||'')+' · '+l.okO,num(l.rent)])],
 ['حرج','عقود','وحدة مباعة لأكثر من مشتري',M=>{const g={};(M.D.sales||[]).filter(s=>s.status==='ساري').forEach(s=>(g[s.unit]??=[]).push(s));return Object.values(g).filter(a=>a.length>1).map(a=>['sales',a[1].id,a.map(x=>x.no).join(' و ')])}],
 ['حرج','عقود','مستأجر شاغل بعد انتهاء عقده',M=>L(M).filter(c=>c.end&&c.end<M.T).map(c=>['leases',c.rec.id,c.name+' انتهى '+c.end,rentAt(c.rec,num(c.rec.months)-1)])],
 ['حرج','عقود','وحدة مباعة والمول مؤجرها بدون تفويض',M=>L(M).filter(c=>{const s=M.US[c.rec.unit]?.S;return s&&c.rec.owner!=='مالك الوحدة مباشرة'&&s.party?.kind!=='مطور'&&(c.rec.owner==='المول'||s.rec.mng!=='نعم')}).map(c=>['leases',c.rec.id,c.name])],
@@ -204,4 +214,4 @@ function pnl(M,y){
   const evc=(M.D.events||[]).filter(x=>x.start.startsWith(y)).reduce((a,x)=>a+num(x.cost),0);if(evc)exp['فعاليات']=evc;
   const op=Object.entries(inc).filter(([k])=>!DEPOSIT.includes(k)&&k!=='أقساط بيع').reduce((a,x)=>a+x[1],0),ox=Object.entries(exp).filter(([k])=>!CAPEX.includes(k)).reduce((a,x)=>a+x[1],0),I=Object.values(inc).reduce((a,x)=>a+x,0),E=Object.values(exp).reduce((a,x)=>a+x,0);
   return{inc,exp,noi:r2(op-ox),op:r2(op),ox:r2(ox),sale:inc['أقساط بيع']||0,net:r2(I-E),held:r2(DEPOSIT.reduce((a,k)=>a+(inc[k]||0),0)-(exp['رد تأمين']||0))}}
-if(typeof module!=='undefined')module.exports={partnerMoves,partnerFuture,feeShares,tally,voteOpts,stockBal,treasury,agenda,journal,trial,owners,deposits,UND,sa,compute,gaps,check,camYear,pnl,leaseDues,saleDues,leaseEnd,addM,addD,diff,RULES,rentAt,turnPct,num};
+if(typeof module!=='undefined')module.exports={lordOf,needOk,okLease,partnerMoves,partnerFuture,feeShares,tally,voteOpts,stockBal,treasury,agenda,journal,trial,owners,deposits,UND,sa,compute,gaps,check,camYear,pnl,leaseDues,saleDues,leaseEnd,addM,addD,diff,RULES,rentAt,turnPct,num};

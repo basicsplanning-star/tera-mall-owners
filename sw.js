@@ -1,5 +1,5 @@
 const PACK='pack-b7123eab3c.bin';
-const V='tera-v4',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
+const V='tera-v6',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
 self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('tera-')&&![V,ENC,'tera-key'].includes(k))await caches.delete(k);await self.clients.claim()})()));
 const bytes=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));

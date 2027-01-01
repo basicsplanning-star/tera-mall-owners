@@ -38,6 +38,29 @@ function saleDues(s){
   if(num(s.tax))o.push(['ضريبة',at,r2(net*num(s.tax)/100)]);
   return o}
 const turnPct=(l,sales)=>{const p=num(l.toPct)/100;if(!p)return 0;const b=num(l.toBase)||num(l.rent)/p;return r2(Math.max(0,sales-b)*p)};
+// نصيب كل وحدة من دورة الاشتراك. فرق التقريب على آخر وحدة
+function feeShares(D,f){if(f.shares)return f.shares;const U=[...(D.units||[])].filter(u=>num(u.area)>0).sort((a,b)=>a.id<b.id?-1:1),A=U.reduce((t,u)=>t+num(u.area),0),o={};let left=num(f.amount);U.forEach((u,i)=>{const a=i===U.length-1?r2(left):r2(f.basis==='بالتساوي'?num(f.amount)/U.length:num(f.amount)*num(u.area)/A);o[u.id]=a;left=r2(left-a)});return o}
+const voteOpts=v=>{const a=String(v.opts||'').split('\n').map(x=>x.trim()).filter(Boolean);return a.length>1?a:['موافق','غير موافق','ممتنع']};
+function tally(D,v){const own={};(D.sales||[]).filter(s=>s.status==='ساري').forEach(s=>{const u=(D.units||[]).find(x=>x.id===s.unit);own[s.party]=(own[s.party]||0)+(v.weight==='بمساحة الوحدات'?num(u?.area):0)});if(v.weight!=='بمساحة الوحدات')Object.keys(own).forEach(k=>own[k]=1);const o=Object.fromEntries(voteOpts(v).map(x=>[x,0]));let n=0,w=0;(D.ballots||[]).filter(b=>b.vote===v.id&&own[b.party]&&b.choice in o).forEach(b=>{o[b.choice]=r2(o[b.choice]+own[b.party]);n++;w+=own[b.party]});return{o,n,w:r2(w),all:Object.keys(own).length,total:r2(Object.values(own).reduce((a,x)=>a+x,0))}}
+function stockBal(D){const o={};(D.stock||[]).forEach(s=>o[s.id]=num(s.open));(D.moves||[]).forEach(m=>{if(m.item in o)o[m.item]=r2(o[m.item]+(m.type==='وارد'?1:-1)*num(m.qty))});return o}
+function treasury(D){const o={'':0};(D.accounts||[]).forEach(a=>o[a.id]=num(a.open));const p=(k,x)=>{const i=k in o?k:'';o[i]=r2(o[i]+x)};(D.receipts||[]).filter(x=>x.status!=='ملغي').forEach(x=>p(x.acc||'',num(x.amount)));(D.expenses||[]).filter(x=>x.paid!=='مستحق').forEach(x=>p(x.acc||'',-num(x.amount)));(D.payouts||[]).forEach(x=>p(x.acc||'',(x.type==='دفعة رأس مال'?1:-1)*num(x.amount)));(D.transfers||[]).forEach(x=>{p(x.from,-num(x.amount));p(x.to,num(x.amount))});return o}
+// الأجندة: كل موعد في المول في مكان واحد
+function agenda(M,days=60){const T=M.T,E=addD(T,days),o=[],a=(d,kind,text,col,id)=>{if(okD(d)&&d>=T&&d<=E)o.push({date:d,kind,text,col,id})},D=M.D,g=k=>D[k]||[],cn=x=>M.C[x]?.name||'';
+ const q={};M.dues.filter(d=>d.rem>0).forEach(d=>{const k=d.date+d.c.id;(q[k]??={d,s:0}).s+=d.rem});Object.values(q).forEach(x=>a(x.d.date,'تحصيل',x.d.c.name+' · '+r2(x.s).toLocaleString('en-US'),x.d.c.col,x.d.c.rec.id));
+ M.CL.filter(c=>c.kind==='L'&&c.rec.status==='ساري').forEach(c=>a(c.end,'نهاية عقد',c.name,'leases',c.rec.id));g('cheques').filter(x=>['في الخزنة','مودع بالبنك'].includes(x.status)).forEach(x=>a(x.due,'شيك','رقم '+x.no+' · '+cn(x.contract),'cheques',x.id));
+ g('docs').forEach(x=>a(x.end,'انتهاء مستند',x.name,'docs',x.id));g('vendors').forEach(x=>a(x.end,'نهاية عقد مورد',x.name,'vendors',x.id));g('assets').forEach(x=>{if(x.last)a(addD(x.last,num(x.every)),'صيانة دورية',x.name,'assets',x.id);a(x.war,'نهاية ضمان',x.name,'assets',x.id)});
+ g('meetings').filter(x=>x.status==='مدعو لها').forEach(x=>a(x.date,'اجتماع',x.name,'meetings',x.id));g('votes').filter(x=>x.status==='مفتوح').forEach(x=>a(x.end,'إغلاق تصويت',x.q,'votes',x.id));g('legal').filter(x=>x.status==='جاري').forEach(x=>a(x.next,'جلسة / متابعة',x.type+' · '+cn(x.contract),'legal',x.id));
+ g('permits').filter(x=>x.status==='معتمد').forEach(x=>{a(x.start,'بداية تصريح',x.type+' · '+(M.U[x.unit]?.code||''),'permits',x.id);a(x.end,'نهاية تصريح',x.type+' · '+(M.U[x.unit]?.code||''),'permits',x.id)});g('leads').filter(x=>!['خسارة','تم التعاقد'].includes(x.stage)).forEach(x=>a(x.next,'متابعة عميل',x.name,'leads',x.id));g('events').forEach(x=>a(x.start,'فعالية',x.name,'events',x.id));
+ return o.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0)}
+// قيود محاسبية تلقائية على الأساس النقدي
+const LIAB={'تأمين':'تأمينات للغير','وديعة صيانة':'وديعة الصيانة','ضريبة':'ضرائب مستحقة','رصيد دائن':'دفعات مقدمة من العملاء'};
+function journal(M,y){const D=M.D,an=i=>(D.accounts||[]).find(a=>a.id===i)?.name||'نقدية غير محددة الحساب',o=[],e=(d,t,dr,cr,v)=>{if((d||'').startsWith(y)&&num(v))o.push([d,t,dr,cr,r2(num(v))])};
+ M.alloc.forEach(a=>e(a.date,'تحصيل '+a.type+' · '+a.c.name,an(a.acc),LIAB[a.type]||(a.type==='أقساط'?'إيراد بيع وحدات':'إيراد '+a.type),a.amount));
+ (D.expenses||[]).filter(x=>x.paid!=='مستحق').forEach(x=>e(x.date,x.desc,x.cat==='رد تأمين'?'تأمينات للغير':x.cat==='رد مبالغ بيع'?'إيراد بيع وحدات':x.cat==='إنشائي / رأسمالي'?'أصول ثابتة':'مصروف '+x.cat,an(x.acc),x.amount));
+ (D.payouts||[]).forEach(x=>{const n=(D.partners||[]).find(p=>p.id===x.partner)?.name||'شريك';x.type==='دفعة رأس مال'?e(x.date,'رأس مال '+n,an(x.acc),'رأس المال',x.amount):e(x.date,x.type+' '+n,x.type==='سلفة'?'سلف الشركاء':'توزيعات الشركاء',an(x.acc),x.amount)});
+ (D.transfers||[]).forEach(x=>e(x.date,'تحويل بين الحسابات',an(x.to),an(x.from),x.amount));(D.footfall||[]).forEach(x=>e(x.date,'إيراد الجراج',an(''),'إيراد الجراج',x.park));(D.events||[]).forEach(x=>{e(x.start,x.name,an(''),'إيراد فعاليات وإعلانات',x.inc);e(x.start,x.name,'مصروف فعاليات',an(''),x.cost)});
+ return o.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)}
+function trial(M,y){const g={};journal(M,y).forEach(([,,d,c,v])=>{(g[d]??=[0,0])[0]+=v;(g[c]??=[0,0])[1]+=v});return Object.entries(g).map(([k,[d,c]])=>[k,r2(d),r2(c),r2(d-c)]).sort((a,b)=>a[0].localeCompare(b[0],'ar'))}
 function compute(D,T){
   const by=k=>Object.fromEntries((D[k]||[]).map(x=>[x.id,x])),U=by('units'),P=by('parties'),C={},st=D.settings||{},grace=num(st.grace);
   const mk=(kind,x)=>{const u=U[x.unit],p=P[x.party];C[kind+':'+x.id]={id:kind+':'+x.id,kind,rec:x,unit:u,party:p,col:kind==='L'?'leases':'sales',name:(x.no||'بلا رقم')+' · '+(u?u.code:'؟')+' · '+(p?p.name:'؟'),start:kind==='L'?x.start:x.date||'',end:kind==='L'?(x.status==='مفسوخ'&&x.term?x.term:leaseEnd(x)):'',dues:[],rec$:[],due:0,paid:0,got:0,over:0,credit:0}};
@@ -47,13 +70,14 @@ function compute(D,T){
   (D.charges||[]).forEach(x=>add(C[x.contract],x.type,x.date,num(x.amount),x.desc));
   (D.meters||[]).forEach(x=>add(C[x.contract],'كهرباء ومياه',x.date,r2(Math.max(0,num(x.cur)-num(x.prev))*num(x.rate)+num(x.fix)),x.type+' '+r2(num(x.cur)-num(x.prev))+' وحدة'));
   (D.turnover||[]).forEach(x=>{const c=C['L:'+x.lease];if(c&&/^\d{4}-\d\d$/.test(x.month||''))add(c,'نسبة مبيعات',addM(x.month+'-10',1),turnPct(c.rec,num(x.sales)),'مبيعات '+x.month)});
+  (D.fees||[]).forEach(f=>{const sh=feeShares(D,f);Object.entries(sh).forEach(([uid,a])=>{const on=k=>Object.values(C).find(c=>c.kind===k&&c.rec.unit===uid&&c.rec.status==='ساري'),c=f.on==='شاغل الوحدة'?on('L')||on('S'):on('S')||on('L');add(c,'خدمات',f.date,a,f.name)})});
   const alloc=[];
   for(const c of Object.values(C))c.dues.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const R=(D.receipts||[]).filter(x=>x.status!=='ملغي'&&C[x.contract]&&num(x.amount)>0).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:num(a.no)-num(b.no));
-  const eat=(r,left,list)=>{const c=C[r.contract];for(const d of list){if(left<=0.004)break;const x=Math.min(left,d.amount-d.paid);if(x>0.004){d.paid=r2(d.paid+x);left=r2(left-x);alloc.push({date:r.date,type:d.type,kind:c.kind,amount:x,c})}}return left};
+  const eat=(r,left,list)=>{const c=C[r.contract];for(const d of list){if(left<=0.004)break;const x=Math.min(left,d.amount-d.paid);if(x>0.004){d.paid=r2(d.paid+x);left=r2(left-x);alloc.push({date:r.date,type:d.type,kind:c.kind,amount:x,c,acc:r.acc||''})}}return left};
   const rest=[];
   for(const r of R){const c=C[r.contract];c.rec$.push(r);c.got+=num(r.amount);let l=num(r.amount);if(r.for)l=eat(r,l,c.dues.filter(d=>d.type===r.for));rest.push([r,l])}
-  for(const[r,l]of rest){const left=eat(r,l,C[r.contract].dues);if(left>0.004){C[r.contract].credit=r2(C[r.contract].credit+left);alloc.push({date:r.date,type:'رصيد دائن',kind:C[r.contract].kind,amount:left,c:C[r.contract]})}}
+  for(const[r,l]of rest){const left=eat(r,l,C[r.contract].dues);if(left>0.004){C[r.contract].credit=r2(C[r.contract].credit+left);alloc.push({date:r.date,type:'رصيد دائن',kind:C[r.contract].kind,amount:left,c:C[r.contract],acc:r.acc||''})}}
   const dues=[];
   for(const c of Object.values(C)){for(const d of c.dues){d.rem=r2(d.amount-d.paid);d.late=d.rem>0.004&&okD(d.date)?diff(d.date,T)-grace:0;c.due+=d.amount;c.paid+=d.paid;if(d.late>0)c.over=r2(c.over+d.rem);dues.push(d)}c.due=r2(c.due);c.paid=r2(c.paid)}
   dues.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
@@ -85,6 +109,13 @@ function check(D,col,x,id){
   if(col==='leads'&&x.stage==='محجوز'&&(!x.unit||!x.resEnd))e.push('الحجز محتاج وحدة وتاريخ نهاية');
   if(col==='partners'){const t=(D.partners||[]).filter(y=>y.id!==id).reduce((a,y)=>a+num(y.pct),0)+num(x.pct);if(t>100.001)e.push('مجموع نسب الشركاء هيبقى '+r2(t)+'%')}
   if(col==='events'&&x.end<x.start)e.push('تاريخ النهاية قبل البداية');
+  if(['fees','transfers','purchases'].includes(col)&&num(x.amount)<=0)e.push('المبلغ لازم يكون أكبر من صفر');
+  if(col==='transfers'&&x.from===x.to)e.push('اختار حسابين مختلفين');
+  if(['permits','votes'].includes(col)&&x.end<x.start)e.push('تاريخ النهاية قبل البداية');
+  if(col==='moves'){if(num(x.qty)<=0)e.push('الكمية لازم تكون أكبر من صفر');else if(x.type==='منصرف'){const b=stockBal({stock:D.stock,moves:(D.moves||[]).filter(m=>m.id!==id)})[x.item]||0;if(num(x.qty)>b)e.push('الرصيد المتاح '+b+' فقط')}}
+  if(col==='votes'&&id){const o=(D.votes||[]).find(v=>v.id===id);if(o&&(D.ballots||[]).some(b=>b.vote===id)&&(voteOpts(o).join()!==voteOpts(x).join()||o.q!==x.q||o.weight!==x.weight))e.push('فيه ملاك صوّتوا بالفعل، فما ينفعش تغيير القرار أو الاختيارات أو وزن الصوت')}
+  if(col==='permits'&&x.status==='معتمد'&&!x.by)e.push('اكتب اسم من اعتمد التصريح');
+  if(col==='meetings'&&x.call&&x.call>x.date)e.push('تاريخ الدعوة بعد موعد الاجتماع');
   return e}
 // كاشف الثغرات
 const RULES=[
@@ -132,6 +163,21 @@ const RULES=[
 ['مهم','مصروفات','مصروف فوق حد الاعتماد بدون اعتماد',M=>num(M.st.limit)?(M.D.expenses||[]).filter(x=>num(x.amount)>num(M.st.limit)&&!x.appr).map(x=>['expenses',x.id,x.desc,num(x.amount)]):[]],
 ['مهم','مصروفات','احتمال مصروف مكرر',M=>{const s={},o=[];(M.D.expenses||[]).forEach(x=>{const k=x.date+x.cat+num(x.amount)+(x.payee||'');if(s[k])o.push(['expenses',x.id,x.desc+' · '+x.date,num(x.amount)]);s[k]=1});return o}],
 ['مهم','مصروفات','مصروفات الخدمات أكبر من المحمل على الوحدات هذا العام',M=>{const c=camYear(M,M.T.slice(0,4));return c.actual-c.billed>1&&c.actual>0?[['cam',null,'العجز المحسوب حتى اليوم',r2(c.actual-c.billed)]]:[]}],
+['مهم','اتحاد الملاك','لم تنعقد جمعية عمومية خلال سنة',M=>{if(!(M.D.units||[]).length)return[];const d=(M.D.meetings||[]).filter(x=>x.type==='جمعية عمومية'&&x.status==='انعقدت').map(x=>x.date).sort().pop();return !d||diff(d,M.T)>365?[['meetings',null,d?'آخر انعقاد '+d:'لا يوجد انعقاد مسجل']]:[]}],
+['مهم','اتحاد الملاك','دعوة جمعية عمومية قبل الموعد بأقل من 15 يوم',M=>(M.D.meetings||[]).filter(x=>x.type==='جمعية عمومية'&&x.status==='مدعو لها'&&(!x.call||diff(x.call,x.date)<15)).map(x=>['meetings',x.id,x.name+' · '+x.date])],
+['مهم','اتحاد الملاك','تصويت انتهت مدته ولم يُغلق',M=>(M.D.votes||[]).filter(x=>x.status==='مفتوح'&&x.end<M.T).map(x=>['votes',x.id,x.q])],
+['حرج','اتحاد الملاك','مالك أبلغ عن سداد ولم يُراجع',M=>(M.D.requests||[]).filter(x=>x.type==='إبلاغ عن سداد'&&['جديد','جاري'].includes(x.status)).map(x=>['requests',x.id,(M.P[x.party]?.name||'')+' · '+x.date,num(x.amount)])],
+['مهم','اتحاد الملاك','طلب بدون رد أكثر من 3 أيام',M=>(M.D.requests||[]).filter(x=>x.status==='جديد'&&diff(x.date,M.T)>3).map(x=>['requests',x.id,x.type+' · '+(M.P[x.party]?.name||'')+' · '+x.date])],
+['مهم','تحصيل','متأخر أكثر من 90 يوم بدون إجراء قانوني',M=>M.CL.filter(c=>c.dues.some(d=>d.late>90)&&!(M.D.legal||[]).some(x=>x.contract===c.id&&x.status==='جاري')).map(c=>[c.col,c.rec.id,c.name,c.over,c.id])],
+['حرج','تحصيل','جلسة أو متابعة قانونية فات ميعادها',M=>(M.D.legal||[]).filter(x=>x.status==='جاري'&&x.next&&x.next<M.T).map(x=>['legal',x.id,x.type+' · '+(M.C[x.contract]?.name||'')+' · '+x.next])],
+['مهم','تشغيل','تصريح انتهت مدته ولسه مفتوح',M=>(M.D.permits||[]).filter(x=>x.status==='معتمد'&&x.end<M.T).map(x=>['permits',x.id,x.type+' · '+(M.U[x.unit]?.code||'')+' · '+x.end])],
+['مهم','تشغيل','تصريح منتظر الاعتماد وميعاده قرب',M=>(M.D.permits||[]).filter(x=>x.status==='مطلوب'&&diff(M.T,x.start)<=2).map(x=>['permits',x.id,x.type+' · '+(M.U[x.unit]?.code||'')+' · '+x.start])],
+['مهم','تشغيل','حادثة مفتوحة أكثر من أسبوع',M=>(M.D.incidents||[]).filter(x=>x.status==='مفتوح'&&diff(x.date,M.T)>7).map(x=>['incidents',x.id,x.type+' · '+x.place+' · '+x.date])],
+['تنبيه','تشغيل','توقفت جولات التفقد أكثر من أسبوع',M=>{const d=(M.D.rounds||[]).map(x=>x.date).sort().pop();return d&&diff(d,M.T)>7?[['rounds',null,'آخر جولة '+d]]:[]}],
+['تنبيه','تشغيل','صنف وصل للحد الأدنى في المخزن',M=>{const b=stockBal(M.D);return(M.D.stock||[]).filter(x=>num(x.min)&&b[x.id]<=num(x.min)).map(x=>['stock',x.id,x.name+' · الرصيد '+b[x.id]])}],
+['مهم','مصروفات','طلب شراء منتظر الاعتماد أكثر من أسبوع',M=>(M.D.purchases||[]).filter(x=>x.status==='مطلوب'&&diff(x.date,M.T)>7).map(x=>['purchases',x.id,x.desc+' · '+x.date,num(x.amount)])],
+['تنبيه','مصروفات','حركة نقدية غير مربوطة بخزنة أو حساب',M=>(M.D.accounts||[]).length?[...(M.D.receipts||[]).filter(x=>x.status!=='ملغي'&&!x.acc).map(x=>['receipts',x.id,'سند '+x.no,num(x.amount)]),...(M.D.expenses||[]).filter(x=>x.paid!=='مستحق'&&!x.acc).map(x=>['expenses',x.id,x.desc,num(x.amount)])]:[]],
+['حرج','مصروفات','رصيد خزنة أو حساب بالسالب',M=>{const t=treasury(M.D);return(M.D.accounts||[]).filter(a=>t[a.id]<-0.5).map(a=>['accounts',a.id,a.name,t[a.id]])}],
 ['مهم','شركاء','مجموع نسب الشركاء لا يساوي 100%',M=>{const a=M.D.partners||[];const t=r2(a.reduce((s,x)=>s+num(x.pct),0));return a.length&&Math.abs(t-100)>.01?[['partners',null,'المجموع '+t+'%']]:[]}]
 ];
 const L=M=>M.CL.filter(c=>c.kind==='L'&&c.rec.status==='ساري'&&c.start<=M.T);
@@ -155,4 +201,4 @@ function pnl(M,y){
   const evc=(M.D.events||[]).filter(x=>x.start.startsWith(y)).reduce((a,x)=>a+num(x.cost),0);if(evc)exp['فعاليات']=evc;
   const op=Object.entries(inc).filter(([k])=>!DEPOSIT.includes(k)&&k!=='أقساط بيع').reduce((a,x)=>a+x[1],0),ox=Object.entries(exp).filter(([k])=>!CAPEX.includes(k)).reduce((a,x)=>a+x[1],0),I=Object.values(inc).reduce((a,x)=>a+x,0),E=Object.values(exp).reduce((a,x)=>a+x,0);
   return{inc,exp,noi:r2(op-ox),op:r2(op),ox:r2(ox),sale:inc['أقساط بيع']||0,net:r2(I-E),held:r2(DEPOSIT.reduce((a,k)=>a+(inc[k]||0),0)-(exp['رد تأمين']||0))}}
-if(typeof module!=='undefined')module.exports={owners,deposits,UND,sa,compute,gaps,check,camYear,pnl,leaseDues,saleDues,leaseEnd,addM,addD,diff,RULES,rentAt,turnPct,num};
+if(typeof module!=='undefined')module.exports={feeShares,tally,voteOpts,stockBal,treasury,agenda,journal,trial,owners,deposits,UND,sa,compute,gaps,check,camYear,pnl,leaseDues,saleDues,leaseEnd,addM,addD,diff,RULES,rentAt,turnPct,num};

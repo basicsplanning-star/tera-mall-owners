@@ -77,7 +77,7 @@ function compute(D,T){
   const alloc=[];
   for(const c of Object.values(C))c.dues.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const R=(D.receipts||[]).filter(x=>x.status!=='ملغي'&&C[x.contract]&&num(x.amount)>0).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:num(a.no)-num(b.no));
-  const eat=(r,left,list)=>{const c=C[r.contract];for(const d of list){if(left<=0.004)break;const x=Math.min(left,d.amount-d.paid);if(x>0.004){d.paid=r2(d.paid+x);left=r2(left-x);alloc.push({date:r.date,type:d.type,kind:c.kind,amount:x,c,acc:r.acc||''})}}return left};
+  const eat=(r,left,list)=>{const c=C[r.contract];for(const d of list){if(left<=0.004)break;const x=Math.min(left,d.amount-d.paid);if(x>0.004){d.paid=r2(d.paid+x);left=r2(left-x);alloc.push({date:r.date,type:d.type,kind:c.kind,amount:x,c,acc:r.acc||'',d,r})}}return left};
   const rest=[];
   for(const r of R){const c=C[r.contract];c.rec$.push(r);c.got+=num(r.amount);let l=num(r.amount);if(r.for)l=eat(r,l,c.dues.filter(d=>d.type===r.for));rest.push([r,l])}
   for(const[r,l]of rest){const left=eat(r,l,C[r.contract].dues);if(left>0.004){C[r.contract].credit=r2(C[r.contract].credit+left);alloc.push({date:r.date,type:'رصيد دائن',kind:C[r.contract].kind,amount:left,c:C[r.contract],acc:r.acc||''})}}

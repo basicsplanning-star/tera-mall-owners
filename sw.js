@@ -1,5 +1,5 @@
 const PACK='pack-b7123eab3c.bin',CORE='core-b7123eab3c.bin',SHELL=['./','api.js','ext.js','app.js','calc.js','schema.js','manifest.webmanifest','front.jpg','front-p.jpg','tera-192.png'];
-const V='tera-v18',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
+const V='tera-v19',ENC='tera-enc-v1',T={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',js:'text/javascript; charset=utf-8'};
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(V);await Promise.all(SHELL.map(async f=>{const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw new Error(f);await c.put(new URL(f,self.registration.scope).href,r)}));await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('tera-')&&![V,ENC,'tera-key'].includes(k))await caches.delete(k);await self.clients.claim()})()));
 const bytes=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
